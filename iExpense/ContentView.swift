@@ -6,71 +6,117 @@
 //
 
 import SwiftUI
+import SwiftData
 
 struct ContentView: View {
-    
-    @State private var expenses = Expenses()
-    @State private var showingAddExpenses = false
-    
+    @State private var showingAddExpense = false
+    @State private var expenseType = "All"
+    @State private var sortOrder = [
+        SortDescriptor(\ExpenseItem.name),
+        SortDescriptor(\ExpenseItem.amount)
+    ]
+
     var body: some View {
         NavigationStack {
-            Form {
-                Section(header: Text("Personal Expenses")) {
-                    List {
-                        ForEach(expenses.items, id: \.id) { item in
-                            if (item.type == "Personal"){
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(item.name)
-                                            .font(.headline)
-                                    }
-                                    
-                                    Spacer()
-                                    Text(item.amount, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))
-                                        .foregroundColor(item.amount < 100 ? .green : (item.amount < 1000 ? .orange : .red))
-                                }
+            ExpensesList(type: expenseType, sortOrder: sortOrder)
+                .navigationTitle("iExpense")
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Add Expense", systemImage: "plus") {
+                            showingAddExpense = true
+                        }
+                    }
+
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu("Sort", systemImage: "arrow.up.arrow.down") {
+                            Picker("Sort", selection: $sortOrder) {
+                                Text("Name")
+                                    .tag([
+                                        SortDescriptor(\ExpenseItem.name),
+                                        SortDescriptor(\ExpenseItem.amount)
+                                    ])
+
+                                Text("Amount")
+                                    .tag([
+                                        SortDescriptor(\ExpenseItem.amount),
+                                        SortDescriptor(\ExpenseItem.name)
+                                    ])
                             }
                         }
-                        .onDelete(perform: removeItems)
                     }
-                }
-                Section(header: Text("Business Expenses")) {
-                    List {
-                        ForEach(expenses.items, id: \.id) { item in
-                            if (item.type == "Business"){
-                                HStack {
-                                    VStack(alignment: .leading) {
-                                        Text(item.name)
-                                            .font(.headline)
-                                    }
-                                    
-                                    Spacer()
-                                    Text(item.amount, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))
-                                        .foregroundColor(item.amount < 100 ? .green : (item.amount < 1000 ? .orange : .red))
-                                }
+
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu("Filter", systemImage: "line.3.horizontal.decrease.circle") {
+                            Picker("Filter", selection: $expenseType) {
+                                Text("All Expenses").tag("All")
+                                Text("Personal").tag("Personal")
+                                Text("Business").tag("Business")
                             }
                         }
-                        .onDelete(perform: removeItems)
                     }
                 }
-            }
-            .navigationTitle("iExpense")
-            .toolbar {
-                Button("Add Expense", systemImage: "plus") {
-                    showingAddExpenses = true
+                .sheet(isPresented: $showingAddExpense) {
+                    AddView()
                 }
-            }
-            .sheet(isPresented: $showingAddExpenses) {
-                AddView(expenses: expenses)
-            }
         }
     }
-    
+}
+
+struct ExpensesList: View {
+    @Environment(\.modelContext) var modelContext
+    @Query var expenses: [ExpenseItem]
+
+    init(type: String = "All", sortOrder: [SortDescriptor<ExpenseItem>]) {
+        if type == "All" {
+            _expenses = Query(sort: sortOrder)
+        } else {
+            let filterType = type
+            _expenses = Query(
+                filter: #Predicate { $0.type == filterType },
+                sort: sortOrder
+            )
+        }
+    }
+
+    var body: some View {
+        List {
+            ForEach(expenses) { item in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(item.name)
+                            .font(.headline)
+
+                        Text(item.type)
+                    }
+
+                    Spacer()
+
+                    Text(item.amount, format: .currency(code: Locale.current.currency?.identifier ?? "USD"))
+                        .foregroundStyle(amountColor(for: item.amount))
+                }
+            }
+            .onDelete(perform: removeItems)
+        }
+    }
+
     func removeItems(at offsets: IndexSet) {
-        expenses.items.remove(atOffsets: offsets)
+        for index in offsets {
+            modelContext.delete(expenses[index])
+        }
+    }
+
+    private func amountColor(for amount: Double) -> Color {
+        if amount < 100 {
+            .green
+        } else if amount < 1000 {
+            .orange
+        } else {
+            .red
+        }
     }
 }
 
 #Preview {
     ContentView()
+        .modelContainer(for: ExpenseItem.self, inMemory: true)
 }
